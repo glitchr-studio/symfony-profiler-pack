@@ -2,6 +2,8 @@
 
 namespace Glitchr\ProfilerPack\Tests\App;
 
+use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
+use Doctrine\DBAL\Connection;
 use Glitchr\ProfilerPack\ProfilerPackBundle;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
@@ -18,7 +20,8 @@ use Twig\Environment;
 
 /**
  * The smallest application that shows a web debug toolbar: three bundles, the
- * pack when asked for, a page per locale, a page without one, an AJAX answer.
+ * pack when asked for, DoctrineBundle on an SQLite database in memory when
+ * asked for, a page per locale, a page without one, an AJAX answer.
  * The tests build it with the options they are about; public/index.php serves
  * it for a browser.
  */
@@ -29,12 +32,14 @@ final class Kernel extends BaseKernel
     /**
      * @param array<string, mixed>|null $pack         the pack's configuration; null leaves the bundle out
      * @param array<string, mixed>      $webProfiler  merged over the application's web_profiler configuration
+     * @param array<string, mixed>|null $doctrine     the dbal connection's configuration; null leaves DoctrineBundle out
      */
     public function __construct(
         string $environment = 'test',
         bool $debug = true,
         private ?array $pack = [],
         private array $webProfiler = [],
+        private ?array $doctrine = null,
     ) {
         parent::__construct($environment, $debug);
     }
@@ -44,6 +49,10 @@ final class Kernel extends BaseKernel
         yield new FrameworkBundle();
         yield new TwigBundle();
         yield new WebProfilerBundle();
+
+        if (null !== $this->doctrine) {
+            yield new DoctrineBundle();
+        }
 
         if (null !== $this->pack) {
             yield new ProfilerPackBundle();
@@ -57,7 +66,7 @@ final class Kernel extends BaseKernel
 
     public function getCacheDir(): string
     {
-        return __DIR__.'/var/cache/'.$this->environment.'/'.substr(hash('xxh128', serialize([$this->pack, $this->webProfiler])), 0, 12);
+        return __DIR__.'/var/cache/'.$this->environment.'/'.substr(hash('xxh128', serialize([$this->pack, $this->webProfiler, $this->doctrine])), 0, 12);
     }
 
     public function getLogDir(): string
@@ -73,6 +82,18 @@ final class Kernel extends BaseKernel
     public function plain(Environment $twig): Response
     {
         return new Response($twig->render('page.html.twig', ['locale' => null, 'slug' => 'plain']));
+    }
+
+    public function queries(): Response
+    {
+        /** @var Connection $connection */
+        $connection = $this->getContainer()->get('doctrine.dbal.default_connection');
+        $connection->executeQuery('SELECT 1');
+        foreach ([1, 2, 3] as $number) {
+            $connection->executeQuery('SELECT ?', [$number]);
+        }
+
+        return new Response('<html><body><p>Four queries.</p><!-- end of the page --></body></html>');
     }
 
     public function ajax(): JsonResponse
@@ -106,6 +127,10 @@ final class Kernel extends BaseKernel
             $container->extension('profiler_pack', $this->pack);
         }
 
+        if (null !== $this->doctrine) {
+            $container->extension('doctrine', ['dbal' => $this->doctrine + ['driver' => 'pdo_sqlite', 'memory' => true]]);
+        }
+
         // Without it the framework's own logger writes every request on the error output.
         $container->services()->set('logger', NullLogger::class);
     }
@@ -121,6 +146,7 @@ final class Kernel extends BaseKernel
             ->requirements(['_locale' => 'en|fr|de']);
         $routes->add('plain', '/plain')->controller('kernel::plain');
         $routes->add('ajax', '/ajax')->controller('kernel::ajax');
+        $routes->add('queries', '/queries')->controller('kernel::queries');
         $routes->add('failing', '/failing')->controller('kernel::failing');
         $routes->add('home', '/')->controller('kernel::plain');
     }

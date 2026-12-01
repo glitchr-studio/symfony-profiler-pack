@@ -1,7 +1,8 @@
 # Symfony Profiler Pack
 
 A floating web debug toolbar for Symfony's profiler: move it out of the way, make it narrower, fold
-it. With it, a locale panel and profiler pages that use the whole window.
+it. With it, a locale panel, a packages panel, the origin of each Doctrine query and profiler pages
+that use the whole window.
 
 It is a bundle, with code. Despite its name it is not a Composer "pack" (a package that only requires
 others), and it is not the official [`symfony/profiler-pack`](https://github.com/symfony/profiler-pack),
@@ -45,6 +46,15 @@ which installs the profiler itself. This one adds to it.
   alone is left, in the corner.
 - **A locale block.** The locale of the request, the default one, the timezone, and a link to the
   same page in each other enabled locale when its route has a `{_locale}`.
+- **A packages block.** The application's Composer package and the installed packages of the families
+  named (`glitchr/*` and the `omni*/*` families by default), each with its version and the commit
+  Composer installed; for a package that is a git checkout (a path repository, a clone in `vendor/`),
+  the branch and commit checked out now, flagged when it is not the one installed.
+- **The origin of each Doctrine query.** In DoctrineBundle's panel, under each query, the line of the
+  application that asked for it (the first frame of its backtrace outside `vendor/`, `var/` and
+  `public/`), and below the list, the lines that asked for queries, the busiest first: an N+1 shows
+  as one line with many queries. The backtraces are DoctrineBundle's own
+  (`profiling_collect_backtrace`), turned on for every connection that does not set it.
 - **Wider profiler pages.** The profiler uses the window's whole width.
 - **Two fixes.** No unstyled "Loading the web debug toolbar…" while the toolbar loads, and no script
   error from a toolbar block that has no details.
@@ -94,6 +104,9 @@ when@dev:
         hide_when: ~            # a CSS selector: while <html> or <body> matches it, the toolbar is hidden
         profiler_pages: true    # the profiler's pages on the whole width
         locale_panel: true      # the locale block and its profiler panel
+        packages_panel: true    # the packages block and its profiler panel
+        packages: ['glitchr/*', 'omni*/*', '!omnipay/*']   # the packages it lists; "!" leaves out
+        query_origin: true      # the origin of Doctrine's queries, and the backtraces it needs
         ajax_replace: ~         # true or false sets web_profiler.toolbar.ajax_replace; ~ leaves it alone
 ```
 
@@ -107,13 +120,24 @@ Everything the pack shows is inside the toolbar's own element (`.sf-toolbar`, `#
 handle included. A page that tells its own clicks from the toolbar's by those selectors (a cookie
 panel that closes on a click elsewhere, say) needs no other one.
 
-The locale panel is a data collector named `locale`. If your application already has one by that name,
-set `locale_panel: false`.
+The locale panel is a data collector named `locale`, the packages panel one named `packages`. If your
+application already has one by either name, switch the pack's off.
+
+`packages` takes shell patterns on the package names (`fnmatch()`); a name is listed when a pattern
+matches it and no pattern starting with `!` does. Replaced or provided names are not packages of their
+own and are never listed.
+
+`query_origin` needs DoctrineBundle and debug; without them it does nothing. It adds
+`profiling_collect_backtrace: true` to every connection of `doctrine.dbal`, before the application's
+own configuration: a connection that sets `profiling_collect_backtrace` itself keeps its value, and
+without backtraces DoctrineBundle's panel is shown as it ships. Collecting a backtrace per query costs
+a little time and memory on pages with many queries; `query_origin: false` leaves DoctrineBundle's
+setting alone.
 
 ## How it works
 
-The pack puts its templates in front of three of WebProfilerBundle's, and each of them starts by
-including the original. Nothing of Symfony's is copied, so its changes keep coming through. The
+The pack puts its templates in front of three of WebProfilerBundle's and of DoctrineBundle's panel,
+and each of them starts from the original. Nothing of Symfony's is copied, so its changes keep coming through. The
 details, and what is kept in the browser, are in [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Tests

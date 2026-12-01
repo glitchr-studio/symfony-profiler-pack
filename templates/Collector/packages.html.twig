@@ -1,0 +1,140 @@
+{% extends '@WebProfiler/Profiler/layout.html.twig' %}
+
+{# A version Composer took from a branch (dev-main, 1.x-dev) says little without its commit. #}
+{% macro version(package) %}
+    {{- package.version -}}
+    {%- if package.reference and package.version matches '/(^dev-|-dev$)/' %} @ {{ package.reference[:7] }}{% endif -%}
+{% endmacro %}
+
+{#
+    The branch and commit of a git checkout. A package's is flagged when it is not the commit Composer installed; the
+    application's own moves on with every commit, its reference is only the one of the last install.
+#}
+{% macro checkout(package, flag = true) %}
+    {%- if package.git -%}
+        {{ package.git.branch|default('detached') }}{% if package.git.commit %} @ {{ package.git.commit[:7] }}{% endif %}
+        {%- if flag and package.git.commit and package.reference and package.git.commit != package.reference %} <span class="badge status-warning">not the commit installed</span>{% endif -%}
+    {%- endif -%}
+{% endmacro %}
+
+{% block toolbar %}
+    {% set icon %}
+        {{ source('@ProfilerPack/Icon/packages.svg') }}
+        <span class="sf-toolbar-value">{{ collector.packages|length }}</span>
+    {% endset %}
+
+    {% set text %}
+        {% if collector.root %}
+            <div class="sf-toolbar-info-group">
+                <div class="sf-toolbar-info-piece">
+                    <b>{{ collector.root.name }}</b>
+                    <span class="sf-toolbar-status">{{ _self.version(collector.root) }}</span>
+                </div>
+                {% if collector.root.git %}
+                    <div class="sf-toolbar-info-piece">
+                        <b>Checked out</b>
+                        <span>{{ _self.checkout(collector.root, false) }}</span>
+                    </div>
+                {% endif %}
+            </div>
+        {% endif %}
+        {% for vendor, packages in collector.vendors %}
+            <div class="sf-toolbar-info-group">
+                {% for package in packages %}
+                    <div class="sf-toolbar-info-piece">
+                        <b>{{ package.name }}</b>
+                        <span class="sf-toolbar-status{{ package.git ? ' sf-toolbar-status-yellow' }}">{{ _self.version(package) }}</span>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="sf-toolbar-info-piece">
+                <b>No package matches</b>
+                <span>{{ collector.patterns|join(' ') }}</span>
+            </div>
+        {% endfor %}
+    {% endset %}
+
+    {{ include('@WebProfiler/Profiler/toolbar_item.html.twig', {link: profiler_url}) }}
+{% endblock %}
+
+{% block menu %}
+    <span class="label">
+        <span class="icon">{{ source('@ProfilerPack/Icon/packages.svg') }}</span>
+        <strong>Packages</strong>
+        <span class="count">{{ collector.packages|length }}</span>
+    </span>
+{% endblock %}
+
+{% block panel %}
+    <h2>Packages</h2>
+
+    {% if collector.root %}
+        <div class="metrics">
+            <div class="metric">
+                <span class="value">{{ collector.root.name }}</span>
+                <span class="label">Application</span>
+            </div>
+            <div class="metric">
+                <span class="value">{{ _self.version(collector.root) }}</span>
+                <span class="label">Its version</span>
+            </div>
+            <div class="metric">
+                <span class="value">{{ collector.packages|length }}</span>
+                <span class="label">Packages listed</span>
+            </div>
+        </div>
+
+        <table>
+            <tbody>
+                <tr>
+                    <th scope="row">Commit at the last install</th>
+                    <td>{{ collector.root.reference|default('-') }}</td>
+                </tr>
+                {% if collector.root.git %}
+                    <tr>
+                        <th scope="row">Checked out</th>
+                        <td>{{ _self.checkout(collector.root, false) }}</td>
+                    </tr>
+                {% endif %}
+                <tr>
+                    <th scope="row">Packages listed</th>
+                    <td><code>{{ collector.patterns|join(' ') }}</code> (<code>profiler_pack.packages</code>)</td>
+                </tr>
+            </tbody>
+        </table>
+    {% endif %}
+
+    {% for vendor, packages in collector.vendors %}
+        <h3>{{ vendor }} <small>{{ packages|length }}</small></h3>
+
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">Package</th>
+                    <th scope="col">Version</th>
+                    <th scope="col">Commit installed</th>
+                    <th scope="col">Checkout</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for package in packages %}
+                    <tr>
+                        <td>
+                            {{ package.name }}
+                            {% if package.dev_requirement %}<span class="badge">dev</span>{% endif %}
+                            {% if package.symlink %}<span class="badge" title="{{ package.path }}">path</span>{% endif %}
+                        </td>
+                        <td class="nowrap">{{ package.version }}</td>
+                        <td class="nowrap">{{ package.reference ? package.reference[:7] : '-' }}</td>
+                        <td>{{ _self.checkout(package)|default('-') }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <div class="empty">
+            <p>No installed package matches <code>{{ collector.patterns|join(' ') }}</code>.</p>
+        </div>
+    {% endfor %}
+{% endblock %}

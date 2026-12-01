@@ -3,8 +3,10 @@
 namespace Glitchr\ProfilerPack;
 
 use Glitchr\ProfilerPack\DataCollector\LocaleDataCollector;
+use Glitchr\ProfilerPack\DataCollector\PackagesDataCollector;
 use Glitchr\ProfilerPack\DependencyInjection\AjaxReplacePass;
 use Glitchr\ProfilerPack\Twig\ProfilerPackExtension;
+use Glitchr\ProfilerPack\Twig\QueryOriginExtension;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -15,12 +17,16 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 /**
  * Additions to Symfony's WebProfilerBundle: a floating web debug toolbar, a
- * locale panel, wider profiler pages. Everything is added on top of the
- * original templates, which stay the ones Symfony ships.
+ * locale panel, a packages panel, the origin of Doctrine's queries, wider
+ * profiler pages. Everything is added on top of the original templates, which
+ * stay the ones their bundles ship.
  */
 final class ProfilerPackBundle extends AbstractBundle
 {
     protected string $extensionAlias = 'profiler_pack';
+
+    /** The packages the packages panel lists by default: the omni families and glitchr's own. */
+    public const PACKAGES = ['glitchr/*', 'omni*/*', '!omnipay/*'];
 
     public function configure(DefinitionConfigurator $definition): void
     {
@@ -47,6 +53,15 @@ final class ProfilerPackBundle extends AbstractBundle
                     ->info('The profiler\'s pages take the whole width of the window.')->end()
                 ->booleanNode('locale_panel')->defaultTrue()
                     ->info('A toolbar block and a profiler panel with the locale of the request, and a link per enabled locale when the route has a {_locale}.')->end()
+                ->booleanNode('packages_panel')->defaultTrue()
+                    ->info('A toolbar block and a profiler panel with the application\'s Composer package and the installed packages "packages" names, their version and commit.')->end()
+                ->arrayNode('packages')
+                    ->info('Shell patterns on the package names the packages panel lists; one that starts with "!" leaves out what it matches.')
+                    ->scalarPrototype()->cannotBeEmpty()->end()
+                    ->defaultValue(self::PACKAGES)
+                ->end()
+                ->booleanNode('query_origin')->defaultTrue()
+                    ->info('Doctrine\'s profiler panel says, under each query, the line of the application that asked for it; the backtraces it needs are collected (doctrine.dbal profiling_collect_backtrace) on every connection that does not set it.')->end()
                 ->booleanNode('ajax_replace')->defaultNull()
                     ->info('true or false sets web_profiler.toolbar.ajax_replace (the toolbar follows AJAX requests); null leaves it as the application configured it.')->end()
             ->end()
@@ -65,6 +80,13 @@ final class ProfilerPackBundle extends AbstractBundle
         $builder->prependExtensionConfig('twig', [
             'paths' => [$this->getPath().'/templates/bundles/WebProfilerBundle' => 'WebProfiler'],
         ]);
+
+        if ($this->queryOrigin($builder)) {
+            $builder->prependExtensionConfig('twig', [
+                'paths' => [$this->getPath().'/templates/bundles/DoctrineBundle' => 'Doctrine'],
+            ]);
+            $this->collectQueryBacktraces($builder);
+        }
     }
 
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
@@ -79,6 +101,8 @@ final class ProfilerPackBundle extends AbstractBundle
             'hide_when' => $config['hide_when'],
             'profiler_pages' => $config['profiler_pages'],
             'locale_panel' => $config['locale_panel'],
+            'packages_panel' => $config['packages_panel'],
+            'query_origin' => $config['query_origin'],
         ];
 
         $builder->setParameter('profiler_pack.options', $options);
@@ -102,6 +126,70 @@ final class ProfilerPackBundle extends AbstractBundle
                     'template' => '@ProfilerPack/Collector/locale.html.twig',
                     'priority' => 200,
                 ]);
+        }
+
+        if ($config['packages_panel']) {
+            $services->set('profiler_pack.packages_collector', PackagesDataCollector::class)
+                ->args([$config['packages'], param('kernel.project_dir')])
+                ->tag('data_collector', [
+                    'id' => PackagesDataCollector::NAME,
+                    'template' => '@ProfilerPack/Collector/packages.html.twig',
+                    'priority' => -200,
+                ]);
+        }
+
+        if ($config['query_origin'] && $this->queryOrigin($builder)) {
+            $services->set('profiler_pack.query_origin_twig_extension', QueryOriginExtension::class)
+                ->args([param('kernel.project_dir')])
+                ->tag('twig.extension');
+        }
+    }
+
+    /**
+     * Whether the query origin applies: DoctrineBundle is there, its panel
+     * with it (debug), and the application did not switch it off.
+     */
+    private function queryOrigin(ContainerBuilder $builder): bool
+    {
+        // kernel.bundles, not hasExtension(): the container given to loadExtension() has no extension registered.
+        if (!isset($builder->getParameter('kernel.bundles')['DoctrineBundle']) || !$builder->getParameter('kernel.debug')) {
+            return false;
+        }
+
+        foreach ($builder->getExtensionConfig($this->extensionAlias) as $config) {
+            if (\array_key_exists('query_origin', $config) && false === $config['query_origin']) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * profiling_collect_backtrace on every connection the application
+     * configures, prepended: a connection that sets it keeps its own value.
+     */
+    private function collectQueryBacktraces(ContainerBuilder $builder): void
+    {
+        $connections = [];
+        foreach ($builder->getExtensionConfig('doctrine') as $config) {
+            $dbal = $config['dbal'] ?? null;
+            if (!\is_array($dbal)) {
+                continue;
+            }
+
+            if (\is_array($dbal['connections'] ?? null)) {
+                $connections += array_fill_keys(array_keys($dbal['connections']), true);
+            } elseif (array_diff_key($dbal, ['default_connection' => true, 'driver_schemes' => true, 'driver_scheme' => true, 'types' => true, 'type' => true])) {
+                // One connection written at the root of dbal: DoctrineBundle names it after default_connection.
+                $connections[\is_string($dbal['default_connection'] ?? null) ? $dbal['default_connection'] : 'default'] = true;
+            }
+        }
+
+        if ($connections) {
+            $builder->prependExtensionConfig('doctrine', [
+                'dbal' => ['connections' => array_map(static fn () => ['profiling_collect_backtrace' => true], $connections)],
+            ]);
         }
     }
 

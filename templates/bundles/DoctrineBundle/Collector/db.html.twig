@@ -1,0 +1,63 @@
+{#
+    DoctrineBundle's own panel, and under each query the line of the
+    application that asked for it, the first frame of its backtrace outside
+    vendor/, var/ and public/. Needs the backtraces
+    (profiling_collect_backtrace), which the pack turns on in debug; without
+    them the panel is the original one.
+#}
+{% extends '@!Doctrine/Collector/db.html.twig' %}
+
+{% block queries %}
+    {{ parent() }}
+
+    {% set origins = profiler_pack_query_origins(collector.queries) %}
+    {% if origins.sites or origins.elsewhere %}
+        <h3>Where the queries come from</h3>
+
+        <table class="profiler-pack-query-sites">
+            <thead>
+                <tr>
+                    <th scope="col">Queries</th>
+                    <th scope="col">Line</th>
+                    <th scope="col">Calls</th>
+                    {% if collector.connections|length > 1 %}<th scope="col">Connection</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for site in origins.sites %}
+                    <tr>
+                        <td class="nowrap">{{ site.count }}</td>
+                        <td><a href="{{ site.file|file_link(site.line) }}">{{ site.path }}:{{ site.line }}</a></td>
+                        <td>{{ site.call }}</td>
+                        {% if collector.connections|length > 1 %}<td>{{ site.connection }}</td>{% endif %}
+                    </tr>
+                {% endfor %}
+                {% if origins.elsewhere %}
+                    <tr>
+                        <td class="nowrap">{{ origins.elsewhere }}</td>
+                        <td colspan="{{ collector.connections|length > 1 ? 3 : 2 }}" class="text-muted">No line of the application: asked for by vendor code alone (a listener, a bundle's service)</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+
+        {% for id, origin in origins.queries %}
+            <template data-profiler-pack-origin="{{ id }}">
+                <div class="profiler-pack-query-origin text-small font-normal">
+                    <strong>Origin</strong>: <a href="{{ origin.file|file_link(origin.line) }}">{{ origin.path }}:{{ origin.line }}</a>
+                    <span class="text-muted">{{ origin.call }}</span>
+                </div>
+            </template>
+        {% endfor %}
+
+        <script>
+            document.querySelectorAll('template[data-profiler-pack-origin]').forEach(function (template) {
+                var row = document.getElementById(template.getAttribute('data-profiler-pack-origin'));
+                var links = row ? row.querySelector('td:last-child > div.text-small') : null;
+                if (links) {
+                    links.parentNode.insertBefore(template.content.cloneNode(true), links);
+                }
+            });
+        </script>
+    {% endif %}
+{% endblock %}

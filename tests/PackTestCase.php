@@ -10,24 +10,25 @@ use Symfony\Component\HttpKernel\KernelInterface;
 /**
  * The test application, built with the pack's configuration a test is about:
  * client(['draggable' => false]), client(null) for the application without
- * the bundle.
+ * the bundle, client([], [], []) with DoctrineBundle.
  */
 abstract class PackTestCase extends WebTestCase
 {
     protected static function createKernel(array $options = []): KernelInterface
     {
-        return new Kernel('test', true, \array_key_exists('pack', $options) ? $options['pack'] : [], $options['web_profiler'] ?? []);
+        return new Kernel('test', true, \array_key_exists('pack', $options) ? $options['pack'] : [], $options['web_profiler'] ?? [], $options['doctrine'] ?? null);
     }
 
     /**
      * @param array<string, mixed>|null $pack
      * @param array<string, mixed>      $webProfiler
+     * @param array<string, mixed>|null $doctrine    the dbal connection's configuration; null: no DoctrineBundle
      */
-    protected static function client(?array $pack = [], array $webProfiler = []): KernelBrowser
+    protected static function client(?array $pack = [], array $webProfiler = [], ?array $doctrine = null): KernelBrowser
     {
         static::ensureKernelShutdown();
 
-        return static::createClient(['pack' => $pack, 'web_profiler' => $webProfiler]);
+        return static::createClient(['pack' => $pack, 'web_profiler' => $webProfiler, 'doctrine' => $doctrine]);
     }
 
     /**

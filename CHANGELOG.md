@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.1.0] - Unreleased
+
+### Added
+
+- A packages block and its profiler panel (`packages_panel`): the application's Composer package and the installed
+  packages whose names match `packages` (shell patterns, `!` to leave out; by default `glitchr/*` and the `omni*/*`
+  families, not `omnipay/*`), by vendor, with their version, the commit Composer installed and, for a git checkout,
+  the branch and commit checked out, flagged when they differ. Read from `Composer\InstalledVersions` and the
+  checkout's `.git` files; no command is run. It was the "Base" panel of omnibase 3.
+- The origin of Doctrine's queries (`query_origin`): DoctrineBundle's panel says, under each query, the line of the
+  application that asked for it, and lists those lines, the busiest first. The backtraces it reads are
+  DoctrineBundle's (`profiling_collect_backtrace`), turned on in debug for every connection that does not set it.
+  Only the panel's template is extended; DoctrineBundle's collector is left as it is.
+
 ## [1.0.3] - 2026-11-24
 
 ### Fixed

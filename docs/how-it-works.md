@@ -24,6 +24,21 @@ If your application overrides one of these three templates itself
 yours from the pack's (`@ProfilerPack/bundles/WebProfilerBundle/Profiler/...`) or switch the pack's part
 off.
 
+## Doctrine's panel
+
+With `query_origin`, the pack adds its `templates/bundles/DoctrineBundle` folder under the `Doctrine`
+namespace the same way. Its `Collector/db.html.twig` extends `@!Doctrine/Collector/db.html.twig` and
+overrides one block, `queries`: it renders the original block, then the lines that asked for queries,
+then one `<template>` per query, which a short script moves into the query's row
+(`#queryNo-<index>-<connection number>`, DoctrineBundle's own ids), above its links. Without the
+script, the summary is still there.
+
+The origin is read from the backtrace DoctrineBundle keeps with each query: its first frame in a file
+under `kernel.project_dir`, outside `vendor/`, `var/` (generated proxies, the container) and `public/`
+(the front controller). Frames of a package installed by a symlink to elsewhere are outside the
+project and skipped like `vendor/`. A query whose backtrace has none of the application's lines is
+counted on a line of its own.
+
 ## The script is written on one line
 
 WebProfilerBundle removes every line break from the toolbar's markup before writing it in the page.
