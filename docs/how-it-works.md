@@ -39,6 +39,20 @@ under `kernel.project_dir`, outside `vendor/`, `var/` (generated proxies, the co
 project and skipped like `vendor/`. A query whose backtrace has none of the application's lines is
 counted on a line of its own.
 
+## What the Omnisense panel asks of Packagist
+
+Collecting a request reads only `Composer\InstalledVersions` and the `.git` files of the packages
+listed. The catalogue (`Packagist\Catalogue`) is called by a Twig function of the panel's template,
+in its `panel` block: the toolbar's block never calls it, and neither does a page.
+
+For each vendor not in the cache: `https://packagist.org/packages/list.json?vendor=<vendor>&fields[]=abandoned`,
+then `https://repo.packagist.org/p2/<name>.json` for each package not abandoned, all sent before any
+answer is read. The newest version whose normalized form is only numbers is the latest stable; the
+p2 metadata is minified (each version says what changed from the one before) and is expanded on the
+way. A vendor's packages are saved in `cache.app` under `profiler_pack.packagist.<vendor>` for a day;
+a vendor whose list or one of whose packages did not answer is saved as missing for ten minutes.
+`bin/console cache:pool:clear cache.app` asks again.
+
 ## The script is written on one line
 
 WebProfilerBundle removes every line break from the toolbar's markup before writing it in the page.

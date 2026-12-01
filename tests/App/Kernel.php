@@ -11,6 +11,7 @@ use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\Bundle\WebProfilerBundle\WebProfilerBundle;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,10 +19,13 @@ use Symfony\Component\HttpKernel\Kernel as BaseKernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use Twig\Environment;
 
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+
 /**
  * The smallest application that shows a web debug toolbar: three bundles, the
  * pack when asked for, DoctrineBundle on an SQLite database in memory when
- * asked for, a page per locale, a page without one, an AJAX answer.
+ * asked for, Packagist answered by a stub (App\Packagist), a page per locale, a page
+ * without one, an AJAX answer.
  * The tests build it with the options they are about; public/index.php serves
  * it for a browser.
  */
@@ -118,6 +122,8 @@ final class Kernel extends BaseKernel
             'default_locale' => 'en',
             'enabled_locales' => ['en', 'fr', 'de'],
             'profiler' => ['enabled' => true, 'collect' => true, 'only_exceptions' => false],
+            // In memory: what the Omnisense panel read from Packagist goes with the kernel.
+            'cache' => ['app' => 'cache.adapter.array'],
         ]);
 
         $container->extension('twig', ['default_path' => __DIR__.'/templates']);
@@ -133,6 +139,9 @@ final class Kernel extends BaseKernel
 
         // Without it the framework's own logger writes every request on the error output.
         $container->services()->set('logger', NullLogger::class);
+
+        $container->services()->set('test.packagist', Packagist::class);
+        $container->services()->set('http_client', MockHttpClient::class)->args([service('test.packagist')]);
     }
 
     protected function configureRoutes(RoutingConfigurator $routes): void

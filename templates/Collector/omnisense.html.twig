@@ -1,0 +1,220 @@
+{% extends '@WebProfiler/Profiler/layout.html.twig' %}
+
+{# A version Composer took from a branch (dev-main, 1.x-dev) says little without its commit. #}
+{% macro version(package) %}
+    {{- package.version -}}
+    {%- if package.reference and package.version matches '/(^dev-|-dev$)/' %} @ {{ package.reference[:7] }}{% endif -%}
+{% endmacro %}
+
+{#
+    The branch and commit of a git checkout. A package's is flagged when it is not the commit Composer installed; the
+    application's own moves on with every commit, its reference is only the one of the last install.
+#}
+{% macro checkout(package, flag = true) %}
+    {%- if package.git -%}
+        {{ package.git.branch|default('detached') }}{% if package.git.commit %} @ {{ package.git.commit[:7] }}{% endif %}
+        {%- if flag and package.git.commit and package.reference and package.git.commit != package.reference %} <span class="badge status-warning">not the commit installed</span>{% endif -%}
+    {%- endif -%}
+{% endmacro %}
+
+{% block toolbar %}
+    {% set icon %}
+        {{ source('@ProfilerPack/Icon/omnisense.svg') }}
+        <span class="sf-toolbar-value">{{ collector.packages|length }}</span>
+    {% endset %}
+
+    {% set text %}
+        {% if collector.root %}
+            <div class="sf-toolbar-info-group">
+                <div class="sf-toolbar-info-piece">
+                    <b>{{ collector.root.name }}</b>
+                    <span class="sf-toolbar-status">{{ _self.version(collector.root) }}</span>
+                </div>
+                {% if collector.root.git %}
+                    <div class="sf-toolbar-info-piece">
+                        <b>Checked out</b>
+                        <span>{{ _self.checkout(collector.root, false) }}</span>
+                    </div>
+                {% endif %}
+            </div>
+        {% endif %}
+        {% for vendor, packages in collector.vendors %}
+            <div class="sf-toolbar-info-group">
+                {% for package in packages %}
+                    <div class="sf-toolbar-info-piece">
+                        <b>{{ package.name }}</b>
+                        <span class="sf-toolbar-status{{ package.git ? ' sf-toolbar-status-yellow' }}">{{ _self.version(package) }}</span>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="sf-toolbar-info-piece">
+                <b>No package matches</b>
+                <span>{{ collector.patterns|join(' ') }}</span>
+            </div>
+        {% endfor %}
+    {% endset %}
+
+    {{ include('@WebProfiler/Profiler/toolbar_item.html.twig', {link: profiler_url}) }}
+{% endblock %}
+
+{% block menu %}
+    <span class="label">
+        <span class="icon">{{ source('@ProfilerPack/Icon/omnisense.svg') }}</span>
+        <strong>Omnisense</strong>
+        <span class="count">{{ collector.packages|length }}</span>
+    </span>
+{% endblock %}
+
+{% block panel %}
+    {# Asked of Packagist here, while the panel is shown, never while the request was collected. #}
+    {% set catalogue = profiler_pack_catalogue(collector) %}
+
+    <style>
+        .profiler-pack-packages th:first-child { width: 34%; }
+        .profiler-pack-packages th:nth-child(2) { width: 14%; }
+        .profiler-pack-packages th:nth-child(3) { width: 14%; }
+        .profiler-pack-version { white-space: nowrap; }
+        .profiler-pack-available th:first-child { width: 24%; }
+        .profiler-pack-available th:nth-child(2) { width: 8%; }
+        .profiler-pack-available th:nth-child(3) { width: 30%; }
+        .profiler-pack-available code { white-space: nowrap; }
+    </style>
+
+    <h2>Omnisense</h2>
+
+    {% if collector.root %}
+        <div class="metrics">
+            <div class="metric">
+                <span class="value">{{ collector.root.name }}</span>
+                <span class="label">Application</span>
+            </div>
+            <div class="metric">
+                <span class="value">{{ _self.version(collector.root) }}</span>
+                <span class="label">Its version</span>
+            </div>
+            <div class="metric">
+                <span class="value">{{ collector.packages|length }}</span>
+                <span class="label">Packages installed</span>
+            </div>
+            {% if catalogue.enabled %}
+                <div class="metric">
+                    <span class="value">{{ catalogue.updates|length }}</span>
+                    <span class="label">Updates available</span>
+                </div>
+            {% endif %}
+        </div>
+
+        <table>
+            <tbody>
+                <tr>
+                    <th scope="row">Commit at the last install</th>
+                    <td>{{ collector.root.reference|default('-') }}</td>
+                </tr>
+                {% if collector.root.git %}
+                    <tr>
+                        <th scope="row">Checked out</th>
+                        <td>{{ _self.checkout(collector.root, false) }}</td>
+                    </tr>
+                {% endif %}
+                <tr>
+                    <th scope="row">Packages listed</th>
+                    <td><code>{{ collector.patterns|join(' ') }}</code> (<code>profiler_pack.packages</code>)</td>
+                </tr>
+            </tbody>
+        </table>
+    {% endif %}
+
+    {% set available = 0 %}
+    {% for packages in catalogue.available %}{% set available = available + packages|length %}{% endfor %}
+
+    <div class="sf-tabs">
+        <div class="tab">
+            <h3 class="tab-title">Installed <span class="badge">{{ collector.packages|length }}</span></h3>
+            <div class="tab-content">
+                {% for vendor, packages in collector.vendors %}
+                    <h3>{{ vendor }} <small>{{ packages|length }}</small></h3>
+
+                    <table class="profiler-pack-packages">
+                        <thead>
+                            <tr>
+                                <th scope="col">Package</th>
+                                <th scope="col">Version</th>
+                                <th scope="col">Commit installed</th>
+                                <th scope="col">Checkout</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for package in packages %}
+                                <tr>
+                                    <td>
+                                        {{ package.name }}
+                                        {% if package.dev_requirement %}<span class="badge">dev</span>{% endif %}
+                                        {% if package.symlink %}<span class="badge" title="{{ package.path }}">path</span>{% endif %}
+                                    </td>
+                                    {# On one line: the profiler's .nowrap keeps white space as it is written. #}
+                                    <td class="profiler-pack-version">{{ package.version }}{% if catalogue.updates[package.name] is defined %}<br><span class="badge status-warning" title="composer require {{ package.name }}:^{{ catalogue.updates[package.name]|trim('v', 'left') }}">update available: {{ catalogue.updates[package.name] }}</span>{% endif %}</td>
+                                    <td class="nowrap">{{ package.reference ? package.reference[:7] : '-' }}</td>
+                                    <td>{{ _self.checkout(package)|default('-') }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <div class="empty">
+                        <p>No installed package matches <code>{{ collector.patterns|join(' ') }}</code>.</p>
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="tab">
+            <h3 class="tab-title">Available <span class="badge">{{ available }}</span></h3>
+            <div class="tab-content">
+                {% if not catalogue.enabled %}
+                    <div class="empty">
+                        <p>The catalogue is switched off (<code>profiler_pack.catalogue</code>).</p>
+                    </div>
+                {% elseif collector.catalogueVendors is not empty and catalogue.missing|length == collector.catalogueVendors|length %}
+                    <div class="empty profiler-pack-catalogue-unavailable">
+                        <p>Catalogue unavailable: Packagist could not be reached. It is asked again in ten minutes.</p>
+                    </div>
+                {% else %}
+                    {% for vendor, packages in catalogue.available %}
+                        <h3>{{ vendor }} <small>{{ packages|length }}</small></h3>
+
+                        <table class="profiler-pack-packages profiler-pack-available">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Package</th>
+                                    <th scope="col">Latest</th>
+                                    <th scope="col">Install</th>
+                                    <th scope="col">Description</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for package in packages %}
+                                    <tr>
+                                        <td><a href="https://packagist.org/packages/{{ package.name }}">{{ package.name }}</a></td>
+                                        <td class="nowrap">{{ package.version }}</td>
+                                        <td><code>composer require {{ package.name }}</code></td>
+                                        <td>{{ package.description|default('-') }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    {% else %}
+                        <div class="empty">
+                            <p>Every package Packagist has under these vendors is installed.</p>
+                        </div>
+                    {% endfor %}
+
+                    {% if catalogue.missing %}
+                        <p class="text-muted">Packagist did not answer for {{ catalogue.missing|join(', ') }}; asked again in ten minutes.</p>
+                    {% endif %}
+                    <p class="text-muted">From Packagist, kept a day: {{ collector.catalogueVendors|join(', ') }} (<code>profiler_pack.catalogue_vendors</code>). Abandoned packages are left out.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+{% endblock %}

@@ -1,8 +1,8 @@
 # Symfony Profiler Pack
 
 A floating web debug toolbar for Symfony's profiler: move it out of the way, make it narrower, fold
-it. With it, a locale panel, a packages panel, the origin of each Doctrine query and profiler pages
-that use the whole window.
+it. With it, a locale panel, an Omnisense panel (the omni packages installed and those available),
+the origin of each Doctrine query and profiler pages that use the whole window.
 
 It is a bundle, with code. Despite its name it is not a Composer "pack" (a package that only requires
 others), and it is not the official [`symfony/profiler-pack`](https://github.com/symfony/profiler-pack),
@@ -46,10 +46,14 @@ which installs the profiler itself. This one adds to it.
   alone is left, in the corner.
 - **A locale block.** The locale of the request, the default one, the timezone, and a link to the
   same page in each other enabled locale when its route has a `{_locale}`.
-- **A packages block.** The application's Composer package and the installed packages of the families
-  named (`glitchr/*` and the `omni*/*` families by default), each with its version and the commit
-  Composer installed; for a package that is a git checkout (a path repository, a clone in `vendor/`),
-  the branch and commit checked out now, flagged when it is not the one installed.
+- **An Omnisense block.** The successor of omnibase's "Base" panel. The application's Composer
+  package and the installed packages of the families named (`glitchr/*` and the `omni*/*` families
+  by default), each with its version and the commit Composer installed; for a package that is a git
+  checkout (a path repository, a clone in `vendor/`), the branch and commit checked out now, flagged
+  when it is not the one installed. In the profiler, a second tab lists the packages of those
+  families the application could install, from Packagist: latest stable version, description, and
+  the `composer require` line to copy; an installed package with a newer stable release is marked
+  "update available".
 - **The origin of each Doctrine query.** In DoctrineBundle's panel, under each query, the line of the
   application that asked for it (the first frame of its backtrace outside `vendor/`, `var/` and
   `public/`), and below the list, the lines that asked for queries, the busiest first: an N+1 shows
@@ -104,8 +108,10 @@ when@dev:
         hide_when: ~            # a CSS selector: while <html> or <body> matches it, the toolbar is hidden
         profiler_pages: true    # the profiler's pages on the whole width
         locale_panel: true      # the locale block and its profiler panel
-        packages_panel: true    # the packages block and its profiler panel
+        omnisense_panel: true   # the Omnisense block and its profiler panel
         packages: ['glitchr/*', 'omni*/*', '!omnipay/*']   # the packages it lists; "!" leaves out
+        catalogue: true         # the panel asks Packagist what could be installed; false: no network
+        catalogue_vendors: [glitchr, omniauth, …]           # the vendors asked, besides those installed
         query_origin: true      # the origin of Doctrine's queries, and the backtraces it needs
         ajax_replace: ~         # true or false sets web_profiler.toolbar.ajax_replace; ~ leaves it alone
 ```
@@ -120,12 +126,22 @@ Everything the pack shows is inside the toolbar's own element (`.sf-toolbar`, `#
 handle included. A page that tells its own clicks from the toolbar's by those selectors (a cookie
 panel that closes on a click elsewhere, say) needs no other one.
 
-The locale panel is a data collector named `locale`, the packages panel one named `packages`. If your
-application already has one by either name, switch the pack's off.
+The locale panel is a data collector named `locale`, the Omnisense panel one named `omnisense`. If
+your application already has one by either name, switch the pack's off.
 
 `packages` takes shell patterns on the package names (`fnmatch()`); a name is listed when a pattern
 matches it and no pattern starting with `!` does. Replaced or provided names are not packages of their
-own and are never listed.
+own and are never listed or offered.
+
+The catalogue is read from Packagist's public API (`packages/list.json?vendor=…`, then
+`repo.packagist.org/p2/<name>.json` for each package) only when the Omnisense panel is shown in the
+profiler: neither a page nor its toolbar ever calls the network. It asks about the vendors of the
+packages installed and those of `catalogue_vendors` (by default the omni vendors that publish on
+Packagist), offers only names `packages` matches, and leaves out abandoned packages and those with
+no stable release. Each vendor's answer is kept a day in `cache.app`; a vendor Packagist did not
+answer for is asked again ten minutes later, and offline the tab says "Catalogue unavailable". It
+needs an `http_client` service (`symfony/http-client`); without one the catalogue is unavailable.
+The first time, the panel waits for a few hundred small requests, sent side by side.
 
 `query_origin` needs DoctrineBundle and debug; without them it does nothing. It adds
 `profiling_collect_backtrace: true` to every connection of `doctrine.dbal`, before the application's

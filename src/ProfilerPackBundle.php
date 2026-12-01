@@ -3,8 +3,10 @@
 namespace Glitchr\ProfilerPack;
 
 use Glitchr\ProfilerPack\DataCollector\LocaleDataCollector;
-use Glitchr\ProfilerPack\DataCollector\PackagesDataCollector;
+use Glitchr\ProfilerPack\DataCollector\OmnisenseDataCollector;
 use Glitchr\ProfilerPack\DependencyInjection\AjaxReplacePass;
+use Glitchr\ProfilerPack\Packagist\Catalogue;
+use Glitchr\ProfilerPack\Twig\CatalogueExtension;
 use Glitchr\ProfilerPack\Twig\ProfilerPackExtension;
 use Glitchr\ProfilerPack\Twig\QueryOriginExtension;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
@@ -17,7 +19,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 /**
  * Additions to Symfony's WebProfilerBundle: a floating web debug toolbar, a
- * locale panel, a packages panel, the origin of Doctrine's queries, wider
+ * locale panel, an Omnisense panel, the origin of Doctrine's queries, wider
  * profiler pages. Everything is added on top of the original templates, which
  * stay the ones their bundles ship.
  */
@@ -25,8 +27,16 @@ final class ProfilerPackBundle extends AbstractBundle
 {
     protected string $extensionAlias = 'profiler_pack';
 
-    /** The packages the packages panel lists by default: the omni families and glitchr's own. */
+    /** The packages the Omnisense panel lists by default: the omni families and glitchr's own. */
     public const PACKAGES = ['glitchr/*', 'omni*/*', '!omnipay/*'];
+
+    /** The vendors of the omni families that publish on Packagist, and glitchr. */
+    public const CATALOGUE_VENDORS = [
+        'glitchr', 'omniauth', 'omnibank', 'omnibill', 'omnibridge', 'omnibus', 'omnical', 'omnicrawl', 'omnidns',
+        'omnidocs', 'omnidrive', 'omnifood', 'omnihub', 'omnilab', 'omnilang', 'omnilex', 'omnimap', 'omnimeet',
+        'omnipack', 'omniplay', 'omnipost', 'omnipulse', 'omnischolar', 'omnisearch', 'omnisense', 'omnishield',
+        'omnishow', 'omnisign', 'omnisong', 'omnistate', 'omnistay', 'omniticket', 'omnitrade', 'omnitravel',
+    ];
 
     public function configure(DefinitionConfigurator $definition): void
     {
@@ -53,12 +63,19 @@ final class ProfilerPackBundle extends AbstractBundle
                     ->info('The profiler\'s pages take the whole width of the window.')->end()
                 ->booleanNode('locale_panel')->defaultTrue()
                     ->info('A toolbar block and a profiler panel with the locale of the request, and a link per enabled locale when the route has a {_locale}.')->end()
-                ->booleanNode('packages_panel')->defaultTrue()
-                    ->info('A toolbar block and a profiler panel with the application\'s Composer package and the installed packages "packages" names, their version and commit.')->end()
+                ->booleanNode('omnisense_panel')->defaultTrue()
+                    ->info('A toolbar block and a profiler panel with the application\'s Composer package, the installed packages "packages" names, their version and commit, and those it could install.')->end()
                 ->arrayNode('packages')
-                    ->info('Shell patterns on the package names the packages panel lists; one that starts with "!" leaves out what it matches.')
+                    ->info('Shell patterns on the package names the Omnisense panel lists; one that starts with "!" leaves out what it matches.')
                     ->scalarPrototype()->cannotBeEmpty()->end()
                     ->defaultValue(self::PACKAGES)
+                ->end()
+                ->booleanNode('catalogue')->defaultTrue()
+                    ->info('The Omnisense panel asks Packagist, when it is shown, for the packages that could be installed and the newer versions; kept a day in cache.app. false: no network at all.')->end()
+                ->arrayNode('catalogue_vendors')
+                    ->info('The Packagist vendors the panel offers packages of, besides the vendors of the packages listed; "packages" still filters what is offered.')
+                    ->scalarPrototype()->cannotBeEmpty()->end()
+                    ->defaultValue(self::CATALOGUE_VENDORS)
                 ->end()
                 ->booleanNode('query_origin')->defaultTrue()
                     ->info('Doctrine\'s profiler panel says, under each query, the line of the application that asked for it; the backtraces it needs are collected (doctrine.dbal profiling_collect_backtrace) on every connection that does not set it.')->end()
@@ -101,7 +118,7 @@ final class ProfilerPackBundle extends AbstractBundle
             'hide_when' => $config['hide_when'],
             'profiler_pages' => $config['profiler_pages'],
             'locale_panel' => $config['locale_panel'],
-            'packages_panel' => $config['packages_panel'],
+            'omnisense_panel' => $config['omnisense_panel'],
             'query_origin' => $config['query_origin'],
         ];
 
@@ -128,14 +145,23 @@ final class ProfilerPackBundle extends AbstractBundle
                 ]);
         }
 
-        if ($config['packages_panel']) {
-            $services->set('profiler_pack.packages_collector', PackagesDataCollector::class)
-                ->args([$config['packages'], param('kernel.project_dir')])
+        if ($config['omnisense_panel']) {
+            $services->set('profiler_pack.omnisense_collector', OmnisenseDataCollector::class)
+                ->args([$config['packages'], param('kernel.project_dir'), $config['catalogue_vendors']])
                 ->tag('data_collector', [
-                    'id' => PackagesDataCollector::NAME,
-                    'template' => '@ProfilerPack/Collector/packages.html.twig',
+                    'id' => OmnisenseDataCollector::NAME,
+                    'template' => '@ProfilerPack/Collector/omnisense.html.twig',
                     'priority' => -200,
                 ]);
+
+            if ($config['catalogue']) {
+                $services->set('profiler_pack.catalogue', Catalogue::class)
+                    ->args([service('http_client')->nullOnInvalid(), service('cache.app')->nullOnInvalid()]);
+            }
+
+            $services->set('profiler_pack.catalogue_twig_extension', CatalogueExtension::class)
+                ->args([$config['catalogue'] ? service('profiler_pack.catalogue') : null])
+                ->tag('twig.extension');
         }
 
         if ($config['query_origin'] && $this->queryOrigin($builder)) {

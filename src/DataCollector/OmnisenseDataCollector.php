@@ -9,27 +9,35 @@ use Symfony\Component\HttpKernel\DataCollector\DataCollector;
 
 /**
  * The application's own Composer package and the installed packages whose
- * names match the patterns given, with their version, the commit Composer
- * installed, and, for a package that is a git checkout (a path repository, a
- * clone in vendor/), the branch and commit checked out now.
+ * names match the patterns given (the omnisense families by default), with
+ * their version, the commit Composer installed, and, for a package that is a
+ * git checkout (a path repository, a clone in vendor/), the branch and commit
+ * checked out now. The successor of omnibase's "Base" panel.
+ *
+ * What could be installed besides is read from Packagist by the panel, when
+ * it is shown (Twig\CatalogueExtension): collecting a request never calls
+ * the network.
  */
-final class PackagesDataCollector extends DataCollector
+final class OmnisenseDataCollector extends DataCollector
 {
-    public const NAME = 'packages';
+    public const NAME = 'omnisense';
 
     /**
-     * @param list<string> $patterns shell patterns on the package name, as "acme/*"; one that starts with "!"
-     *                               leaves out the packages it matches
+     * @param list<string> $patterns         shell patterns on the package name, as "acme/*"; one that starts with
+     *                                       "!" leaves out the packages it matches
+     * @param list<string> $catalogueVendors Packagist vendors whose packages the panel offers, besides the vendors
+     *                                       of the packages installed
      */
     public function __construct(
         private array $patterns = [],
         private ?string $projectDir = null,
+        private array $catalogueVendors = [],
     ) {
     }
 
     public function collect(Request $request, Response $response, ?\Throwable $exception = null): void
     {
-        $this->data = ['root' => null, 'packages' => [], 'patterns' => $this->patterns];
+        $this->data = ['root' => null, 'packages' => [], 'known' => [], 'patterns' => $this->patterns, 'catalogue_vendors' => $this->catalogueVendors];
 
         if (!class_exists(InstalledVersions::class)) {
             return;
@@ -56,6 +64,7 @@ final class PackagesDataCollector extends DataCollector
                 $packages[$name] = [
                     'name' => $name,
                     'version' => $package['pretty_version'],
+                    'version_normalized' => $package['version'] ?? '',
                     'reference' => $package['reference'] ?? null,
                     'dev_requirement' => (bool) ($package['dev_requirement'] ?? false),
                     'path' => $path,
@@ -67,6 +76,8 @@ final class PackagesDataCollector extends DataCollector
 
         ksort($packages);
         $this->data['packages'] = array_values($packages);
+        // Installed, replaced or provided: nothing the panel should offer.
+        $this->data['known'] = array_values(array_unique(InstalledVersions::getInstalledPackages()));
     }
 
     public function getName(): string
@@ -80,7 +91,7 @@ final class PackagesDataCollector extends DataCollector
         return $this->data['root'] ?? null;
     }
 
-    /** @return list<array{name: string, version: string, reference: ?string, dev_requirement: bool, path: ?string, symlink: bool, git: ?array{branch: ?string, commit: ?string}}> */
+    /** @return list<array{name: string, version: string, version_normalized: string, reference: ?string, dev_requirement: bool, path: ?string, symlink: bool, git: ?array{branch: ?string, commit: ?string}}> */
     public function getPackages(): array
     {
         return $this->data['packages'] ?? [];
@@ -103,10 +114,29 @@ final class PackagesDataCollector extends DataCollector
         return $this->data['patterns'] ?? [];
     }
 
-    private function matches(string $name): bool
+    /** @return list<string> the vendors to ask Packagist about: those of the packages listed and of the application, then the ones configured */
+    public function getCatalogueVendors(): array
+    {
+        $vendors = array_keys($this->getVendors());
+        if (null !== $root = $this->getRoot()) {
+            $vendors[] = strstr($root['name'], '/', true) ?: $root['name'];
+        }
+
+        return array_values(array_unique([...$vendors, ...($this->data['catalogue_vendors'] ?? [])]));
+    }
+
+    /** Whether the application has this package, installed, replaced or provided. */
+    public function isKnown(string $name): bool
+    {
+        return \in_array($name, $this->data['known'] ?? [], true);
+    }
+
+    /** Whether the patterns name this package. */
+    public function matches(string $name): bool
     {
         $matched = false;
-        foreach ($this->patterns as $pattern) {
+        // From the data once collected: a collector read back from a profile is not constructed.
+        foreach ($this->data['patterns'] ?? $this->patterns as $pattern) {
             if (str_starts_with($pattern, '!')) {
                 if (fnmatch(substr($pattern, 1), $name)) {
                     return false;

@@ -6,7 +6,7 @@ use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 
 final class ToolbarTest extends PackTestCase
 {
-    private const ALL_OFF = ['floating' => false, 'fixes' => false, 'profiler_pages' => false, 'locale_panel' => false, 'packages_panel' => false, 'query_origin' => false];
+    private const ALL_OFF = ['floating' => false, 'fixes' => false, 'profiler_pages' => false, 'locale_panel' => false, 'omnisense_panel' => false, 'query_origin' => false];
 
     public function testThePageCarriesTheOriginalToolbarThenTheFloatingOne(): void
     {

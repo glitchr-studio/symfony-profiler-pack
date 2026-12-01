@@ -1,6 +1,6 @@
 {
     "name": "glitchr/symfony-profiler-pack",
-    "description": "A floating web debug toolbar for Symfony's profiler (drag it, resize it, fold it), a locale panel, a packages panel, the origin of Doctrine's queries and wider profiler pages. A bundle with code, not a Composer pack.",
+    "description": "A floating web debug toolbar for Symfony's profiler (drag it, resize it, fold it), a locale panel, an Omnisense panel (the omni packages installed and available), the origin of Doctrine's queries and wider profiler pages. A bundle with code, not a Composer pack.",
     "type": "symfony-bundle",
     "license": "MIT",
     "keywords": ["symfony", "profiler", "web debug toolbar", "toolbar", "debug", "dev", "doctrine"],
@@ -23,6 +23,7 @@
         "phpunit/phpunit": "^11.5|^12.0",
         "symfony/browser-kit": "^7.4|^8.0",
         "symfony/css-selector": "^7.4|^8.0",
+        "symfony/http-client": "^7.4|^8.0",
         "symfony/translation": "^7.4|^8.0"
     },
     "autoload": {
